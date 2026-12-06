@@ -3,12 +3,16 @@ package com.example.smartpaste
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
+import android.view.Gravity
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 import kotlinx.coroutines.*
 import java.text.BreakIterator
@@ -18,8 +22,6 @@ class SmartPasteIME : InputMethodService() {
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private var typingJob: Job? = null
     private var isTyping = false
-    
-    // متغيرات الاستئناف
     private var isPaused = false
     private var lastTypedText = ""
     private var currentIndex = 0
@@ -27,36 +29,61 @@ class SmartPasteIME : InputMethodService() {
     private var statusText: TextView? = null
     private var btnPaste: Button? = null
     private var btnRestart: Button? = null
+    private var mainControls: LinearLayout? = null
+    private var historyPanel: LinearLayout? = null
+    private var historyList: LinearLayout? = null
+    
+    private var clipboardHistory: ClipboardHistory? = null
+    private var lastClipboardText = ""
     private val trialLimit = 3
 
     override fun onCreateInputView(): View {
         val view = layoutInflater.inflate(R.layout.keyboard_view, null)
+        clipboardHistory = ClipboardHistory(this)
+        
         statusText = view.findViewById(R.id.status_text)
         btnPaste = view.findViewById(R.id.btn_smart_paste)
         btnRestart = view.findViewById(R.id.btn_restart)
+        mainControls = view.findViewById(R.id.main_controls)
+        historyPanel = view.findViewById(R.id.history_panel)
+        historyList = view.findViewById(R.id.history_list)
         
         view.findViewById<Button>(R.id.btn_switch).setOnClickListener {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             imm.showInputMethodPicker()
         }
 
-        // زر الحذف المحدث (يحذف التحديد أو حرفاً واحداً)
+        // زر الحذف (يحذف التحديد أو حرفاً واحداً)
         view.findViewById<Button>(R.id.btn_backspace).setOnClickListener {
             val ic = currentInputConnection ?: return@setOnClickListener
             val selectedText = ic.getSelectedText(0)
-            
             if (!selectedText.isNullOrEmpty()) {
-                // إذا كان هناك نص محدد، احذفه بالكامل
                 ic.commitText("", 1)
             } else {
-                // إذا لم يكن هناك تحديد، احذف حرفاً واحداً (مع مراعاة الإيموجي)
                 val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
                 val count = if (before.length >= 2 && Character.isHighSurrogate(before[before.length - 2])) 2 else 1
                 ic.deleteSurroundingText(count, 0)
             }
         }
 
-        // زر إعادة البدء من الصفر
+        // زر سجل الحافظة
+        view.findViewById<Button>(R.id.btn_history).setOnClickListener {
+            if (historyPanel?.visibility == View.VISIBLE) {
+                hideHistoryPanel()
+            } else {
+                showHistoryPanel()
+            }
+        }
+
+        view.findViewById<Button>(R.id.btn_close_history).setOnClickListener {
+            hideHistoryPanel()
+        }
+
+        view.findViewById<Button>(R.id.btn_clear_history).setOnClickListener {
+            clipboardHistory?.clear()
+            showHistoryPanel() // تحديث القائمة
+        }
+
         btnRestart?.setOnClickListener {
             if (lastTypedText.isNotEmpty()) {
                 currentIndex = 0
@@ -65,7 +92,6 @@ class SmartPasteIME : InputMethodService() {
             }
         }
 
-        // زر اللصق الرئيسي
         btnPaste?.setOnClickListener {
             val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
             val activated = prefs.getBoolean("is_activated", false)
@@ -79,17 +105,15 @@ class SmartPasteIME : InputMethodService() {
             }
 
             if (isTyping) {
-                typingJob?.cancel() // إيقاف مؤقت
+                typingJob?.cancel()
                 return@setOnClickListener
             }
             
             if (isPaused && lastTypedText.isNotEmpty()) {
-                // استئناف من حيث توقف
                 simulateHumanTyping(lastTypedText, startFromScratch = false)
                 return@setOnClickListener
             }
 
-            // بدء عملية جديدة
             val text = getClipboardText()
             if (text.isNullOrEmpty()) {
                 statusText?.text = "الحافظة فارغة!"
@@ -106,29 +130,86 @@ class SmartPasteIME : InputMethodService() {
         return view
     }
 
-    private fun updateUiState() {
-        val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        val isActivated = prefs.getBoolean("is_activated", false)
-        val usedCount = prefs.getInt("used_count", 0)
+    // =========== سجل الحافظة ===========
+    
+    private fun showHistoryPanel() {
+        mainControls?.visibility = View.GONE
+        historyPanel?.visibility = View.VISIBLE
+        
+        historyList?.removeAllViews()
+        val items = clipboardHistory?.getAll() ?: emptyList()
+        
+        if (items.isEmpty()) {
+            val empty = TextView(this).apply {
+                text = "لا يوجد سجل بعد. انسخ أي نص وسيظهر هنا."
+                setTextColor(0xFFAAAAAA.toInt())
+                gravity = Gravity.CENTER
+                setPadding(0, 40, 0, 40)
+                textSize = 13f
+            }
+            historyList?.addView(empty)
+            return
+        }
+        
+        for ((index, item) in items.withIndex()) {
+            val displayText = if (item.length > 60) item.take(60) + "..." else item
+            val tv = TextView(this).apply {
+                text = "${index + 1}. ${displayText.replace("\n", " ")}"
+                setTextColor(0xFFFFFFFF.toInt())
+                textSize = 13f
+                setPadding(16, 14, 16, 14)
+                setBackgroundColor(if (index % 2 == 0) 0xFF2A2A2A.toInt() else 0xFF222222.toInt())
+                setOnClickListener {
+                    lastTypedText = item
+                    currentIndex = 0
+                    isPaused = false
+                    hideHistoryPanel()
+                    val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                    val activated = prefs.getBoolean("is_activated", false)
+                    val used = prefs.getInt("used_count", 0)
+                    if (!activated && used < trialLimit) {
+                        prefs.edit().putInt("used_count", used + 1).apply()
+                    }
+                    simulateHumanTyping(item, startFromScratch = true)
+                }
+            }
+            historyList?.addView(tv)
+        }
+    }
+    
+    private fun hideHistoryPanel() {
+        mainControls?.visibility = View.VISIBLE
+        historyPanel?.visibility = View.GONE
+        updateUiState()
+    }
 
+    // =========== منطق الكتابة ===========
+
+    private fun updateUiState() {
         if (isTyping) {
             btnPaste?.text = "⏹ إيقاف"
             btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFCC3333.toInt())
             btnRestart?.visibility = View.GONE
-        } else if (isPaused) {
-            btnPaste?.text = "▶️ استئناف"
-            btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF4CAF50.toInt()) // أخضر
-            btnRestart?.visibility = View.VISIBLE // إظهار زر البدء من جديد
-        } else {
-            if (!isActivated && usedCount >= trialLimit) {
-                btnPaste?.text = "🔒 تفعيل التطبيق"
-                btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFF9800.toInt())
-            } else {
-                btnPaste?.text = "لصق ذكي"
-                btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF007ACC.toInt())
-            }
-            btnRestart?.visibility = View.GONE
+            return
         }
+        if (isPaused) {
+            btnPaste?.text = "▶️ استئناف"
+            btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF4CAF50.toInt())
+            btnRestart?.visibility = View.VISIBLE
+            return
+        }
+        val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        val isActivated = prefs.getBoolean("is_activated", false)
+        val usedCount = prefs.getInt("used_count", 0)
+        
+        if (!isActivated && usedCount >= trialLimit) {
+            btnPaste?.text = "🔒 تفعيل التطبيق"
+            btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFF9800.toInt())
+        } else {
+            btnPaste?.text = "لصق ذكي"
+            btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF007ACC.toInt())
+        }
+        btnRestart?.visibility = View.GONE
     }
 
     private fun getClipboardText(): String? {
@@ -144,7 +225,6 @@ class SmartPasteIME : InputMethodService() {
         isTyping = true
         isPaused = false
         if (startFromScratch) currentIndex = 0
-        
         updateUiState()
 
         typingJob = serviceScope.launch {
@@ -163,12 +243,10 @@ class SmartPasteIME : InputMethodService() {
                 val total = clusters.size
                 val kcm = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
 
-                // البدء من مكان التوقف (currentIndex)
                 while (currentIndex < total) {
                     val cluster = clusters[currentIndex]
                     val ic = currentInputConnection
                     if (ic == null) break
-
                     try {
                         if (cluster == "\n") {
                             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
@@ -184,19 +262,18 @@ class SmartPasteIME : InputMethodService() {
                     } catch (e: Exception) {
                         ic.commitText(cluster, 1)
                     }
-
                     currentIndex++
                     statusText?.text = "جاري الكتابة... $currentIndex / $total"
                     delay(Random.nextLong(35, 91))
                 }
                 
                 statusText?.text = "تم ✅"
-                currentIndex = 0 // تصفير العداد بعد الانتهاء
+                currentIndex = 0
                 lastTypedText = ""
                 
             } catch (e: CancellationException) {
                 if (currentIndex < lastTypedText.length) {
-                    isPaused = true // حفظ حالة التوقف
+                    isPaused = true
                     statusText?.text = "تم الإيقاف مؤقتاً ⏸️"
                 } else {
                     statusText?.text = "تم الإيقاف ⏹"
@@ -209,8 +286,19 @@ class SmartPasteIME : InputMethodService() {
         }
     }
 
+    // =========== دورة الحياة ===========
+    
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        
+        // فحص الحافظة وإضافة الجديد للسجل
+        val currentClip = getClipboardText()
+        if (!currentClip.isNullOrBlank() && currentClip != lastClipboardText) {
+            lastClipboardText = currentClip
+            clipboardHistory?.add(currentClip)
+        }
+        
+        if (historyPanel?.visibility == View.VISIBLE) hideHistoryPanel()
         if (!isTyping) updateUiState()
     }
 
