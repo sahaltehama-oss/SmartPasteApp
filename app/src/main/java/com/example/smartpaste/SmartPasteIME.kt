@@ -15,6 +15,7 @@ import kotlin.random.Random
 
 class SmartPasteIME : InputMethodService() {
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
+    private var typingJob: Job? = null // متغير جديد لحفظ المهمة الجارية
     private var isTyping = false
     private var statusText: TextView? = null
     private var btnPaste: Button? = null
@@ -37,7 +38,12 @@ class SmartPasteIME : InputMethodService() {
         }
 
         btnPaste?.setOnClickListener {
-            if (isTyping) return@setOnClickListener
+            if (isTyping) {
+                // إذا تم الضغط عليه وهو يكتب، قم بإلغاء المهمة
+                typingJob?.cancel()
+                return@setOnClickListener
+            }
+            
             val text = getClipboardText()
             if (text.isNullOrEmpty()) {
                 statusText?.text = "الحافظة فارغة!"
@@ -62,53 +68,61 @@ class SmartPasteIME : InputMethodService() {
         btnPaste?.text = "⏹ إيقاف"
         btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFCC3333.toInt())
 
-        serviceScope.launch {
-            // 1. تقسيم النص إلى حروف (يدعم الإيموجي واللغات) مرة واحدة
-            val clusters = mutableListOf<String>()
-            val iter = BreakIterator.getCharacterInstance()
-            iter.setText(text)
-            var start = iter.first()
-            var end = iter.next()
-            while (end != BreakIterator.DONE) {
-                clusters.add(text.substring(start, end))
-                start = end
-                end = iter.next()
-            }
-
-            val total = clusters.size
-            val kcm = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
-            var done = 0
-
-            // 2. بدء الكتابة حرفاً حرفاً من القائمة
-            for (cluster in clusters) {
-                val ic = currentInputConnection
-                if (ic == null || !isActive) break
-
-                try {
-                    if (cluster == "\n") {
-                        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
-                        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
-                    } else {
-                        val events = if (cluster.length <= 2) kcm.getEvents(cluster.toCharArray()) else null
-                        if (events != null) {
-                            for (e in events) ic.sendKeyEvent(e)
-                        } else {
-                            ic.commitText(cluster, 1)
-                        }
-                    }
-                } catch (e: Exception) {
-                    ic.commitText(cluster, 1)
+        // حفظ المهمة في المتغير typingJob
+        typingJob = serviceScope.launch {
+            try {
+                val clusters = mutableListOf<String>()
+                val iter = BreakIterator.getCharacterInstance()
+                iter.setText(text)
+                var start = iter.first()
+                var end = iter.next()
+                while (end != BreakIterator.DONE) {
+                    clusters.add(text.substring(start, end))
+                    start = end
+                    end = iter.next()
                 }
 
-                done++
-                statusText?.text = "جاري الكتابة... $done / $total"
-                delay(Random.nextLong(35, 91)) // تأخير يحاكي سرعة الإنسان
-            }
+                val total = clusters.size
+                val kcm = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
+                var done = 0
 
-            isTyping = false
-            btnPaste?.text = "لصق ذكي"
-            btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF007ACC.toInt())
-            statusText?.text = "تم ✅"
+                for (cluster in clusters) {
+                    val ic = currentInputConnection
+                    if (ic == null) break
+
+                    try {
+                        if (cluster == "\n") {
+                            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                        } else {
+                            val events = if (cluster.length <= 2) kcm.getEvents(cluster.toCharArray()) else null
+                            if (events != null) {
+                                for (e in events) ic.sendKeyEvent(e)
+                            } else {
+                                ic.commitText(cluster, 1)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        ic.commitText(cluster, 1)
+                    }
+
+                    done++
+                    statusText?.text = "جاري الكتابة... $done / $total"
+                    delay(Random.nextLong(35, 91))
+                }
+                
+                statusText?.text = "تم ✅"
+                
+            } catch (e: CancellationException) {
+                // هذا الجزء يعمل عندما يتم إلغاء المهمة بزر الإيقاف
+                statusText?.text = "تم الإيقاف ⏹"
+                throw e // إعادة رمي الاستثناء لإيقاف المهمة رسمياً
+            } finally {
+                // هذا الجزء يعمل دائماً (سواء اكتملت الكتابة أو تم إيقافها)
+                isTyping = false
+                btnPaste?.text = "لصق ذكي"
+                btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF007ACC.toInt())
+            }
         }
     }
 
