@@ -5,6 +5,16 @@
         android:label="Smart Paste"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.DarkActionBar">
+        
+        <!-- شاشة التفعيل -->
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- الكيبورد -->
         <service
             android:name=".SmartPasteIME"
             android:label="Smart Paste Keyboard"
