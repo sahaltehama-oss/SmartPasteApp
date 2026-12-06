@@ -21,8 +21,17 @@ class MainActivity : Activity() {
         val etKey = findViewById<EditText>(R.id.et_activation_key)
         val btnActivate = findViewById<Button>(R.id.btn_activate)
         val tvDeviceCode = findViewById<TextView>(R.id.tv_device_code)
+        val tvStatus = findViewById<TextView>(R.id.tv_status)
 
-        val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "UNKNOWN_DEVICE"
+        // التحقق مما إذا كان التطبيق مفعلاً مسبقاً
+        val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("is_activated", false)) {
+            tvStatus.text = "التطبيق مفعل بالفعل! يمكنك إغلاق الشاشة."
+            tvStatus.setTextColor(0xFF4CAF50.toInt()) // لون أخضر
+            return
+        }
+
+        val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "UNKNOWN"
         val deviceCode = androidId.take(8).uppercase()
         tvDeviceCode.text = deviceCode
 
@@ -31,17 +40,19 @@ class MainActivity : Activity() {
             val validKey = generateActivationKey(deviceCode)
 
             if (enteredKey == validKey) {
-                val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
                 prefs.edit().putBoolean("is_activated", true).apply()
-                Toast.makeText(this, "تم تفعيل التطبيق بنجاح! 🎉", Toast.LENGTH_LONG).show()
+                tvStatus.text = "تم التفعيل بنجاح! 🎉 يمكنك العودة للكيبورد الآن."
+                tvStatus.setTextColor(0xFF4CAF50.toInt()) // أخضر
+                Toast.makeText(this, "تم التفعيل!", Toast.LENGTH_SHORT).show()
                 
-                // إغلاق الشاشة بقوة وإعادتها للخلفية
-                finishAffinity()
-                moveTaskToBack(true)
+                // تأخير بسيط ثم إغلاق الشاشة
+                android.os.Handler().postDelayed({
+                    finish()
+                }, 1500)
                 
             } else {
-                // للتأكد من رؤية الأخطاء أثناء التطوير
-                Toast.makeText(this, "خطأ! أنت أدخلت: $enteredKey والمطلوب: $validKey", Toast.LENGTH_LONG).show()
+                tvStatus.text = "❌ المفتاح غير صحيح! تأكد من كتابته بالإنجليزية."
+                tvStatus.setTextColor(0xFFF44336.toInt()) // أحمر
             }
         }
     }
