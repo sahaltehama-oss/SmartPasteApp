@@ -3,6 +3,7 @@ package com.example.smartpaste
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
 import android.view.Gravity
 import android.view.KeyCharacterMap
@@ -12,7 +13,6 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import kotlinx.coroutines.*
 import java.text.BreakIterator
 import kotlin.random.Random
@@ -39,7 +39,6 @@ class SmartPasteIME : InputMethodService() {
     private var lastClipboardText = ""
     private val trialLimit = 3
 
-    // أزرار الإعدادات
     private var btnSpdSlow: Button? = null
     private var btnSpdNorm: Button? = null
     private var btnSpdFast: Button? = null
@@ -184,7 +183,6 @@ class SmartPasteIME : InputMethodService() {
         }
     }
 
-    // =========== لوحات العرض ===========
     private fun showHistoryPanel() {
         mainControls?.visibility = View.GONE
         historyPanel?.visibility = View.VISIBLE
@@ -235,7 +233,9 @@ class SmartPasteIME : InputMethodService() {
         for ((index, item) in items.withIndex()) {
             val tv = TextView(this).apply {
                 text = "🔤 ${item.first}"
-                setTextColor(0xFF4CAF50.toInt()); textSize = 14f; setTextStyle(android.graphics.Typeface.DEFAULT_BOLD); setPadding(16, 12, 16, 12)
+                setTextColor(0xFF4CAF50.toInt()); textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD // <--- تم إصلاح الخطأ هنا
+                setPadding(16, 12, 16, 12)
                 setBackgroundColor(if (index % 2 == 0) 0xFF2A2A2A.toInt() else 0xFF222222.toInt())
                 setOnClickListener {
                     hidePanels()
@@ -266,7 +266,6 @@ class SmartPasteIME : InputMethodService() {
         simulateHumanTyping(text, startFromScratch = true)
     }
 
-    // =========== منطق الكتابة ===========
     private fun updateUiState() {
         if (isTyping) {
             btnPaste?.text = "⏹ إيقاف"
@@ -359,8 +358,8 @@ class SmartPasteIME : InputMethodService() {
                     
                     val progress = currentIndex.toFloat() / total
                     var baseDelay = when (speedPref) {
-                        0 -> Random.nextLong(120, 200) // 🐢
-                        2 -> Random.nextLong(10, 30)   // 🚀
+                        0 -> Random.nextLong(120, 200)
+                        2 -> Random.nextLong(10, 30)
                         else -> {
                             when {
                                 progress < 0.1f -> Random.nextLong(90, 140)
