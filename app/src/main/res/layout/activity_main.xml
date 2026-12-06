@@ -18,8 +18,20 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="لقد انتهت فترتك التجريبية. يرجى إدخال مفتاح التفعيل:"
-        android:textSize="16sp"
+        android:text="لقد انتهت فترتك التجريبية. أرسل (كود الجهاز) التالي للمطور للحصول على مفتاح التفعيل:"
+        android:textSize="14sp"
+        android:gravity="center"
+        android:paddingBottom="10dp"/>
+
+    <!-- نص يعرض كود الجهاز -->
+    <TextView
+        android:id="@+id/tv_device_code"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="جاري التحميل..."
+        android:textSize="20sp"
+        android:textStyle="bold"
+        android:textColor="#D32F2F"
         android:gravity="center"
         android:paddingBottom="20dp"/>
 
@@ -27,7 +39,7 @@
         android:id="@+id/et_activation_key"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="أدخل المفتاح هنا..."
+        android:hint="أدخل مفتاح التفعيل هنا..."
         android:gravity="center"
         android:inputType="text"/>
 
