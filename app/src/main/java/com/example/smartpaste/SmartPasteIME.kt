@@ -2,6 +2,7 @@ package com.example.smartpaste
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -15,10 +16,13 @@ import kotlin.random.Random
 
 class SmartPasteIME : InputMethodService() {
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
-    private var typingJob: Job? = null // متغير جديد لحفظ المهمة الجارية
+    private var typingJob: Job? = null
     private var isTyping = false
     private var statusText: TextView? = null
     private var btnPaste: Button? = null
+
+    // إعدادات التفعيل
+    private val trialLimit = 1 // عدد المحاولات التجريبية المسموحة
 
     override fun onCreateInputView(): View {
         val view = layoutInflater.inflate(R.layout.keyboard_view, null)
@@ -37,9 +41,42 @@ class SmartPasteIME : InputMethodService() {
             ic.deleteSurroundingText(count, 0)
         }
 
+        updateUiState()
+        return view
+    }
+
+    private fun updateUiState() {
+        val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        val isActivated = prefs.getBoolean("is_activated", false)
+        val usedCount = prefs.getInt("used_count", 0)
+
+        if (!isActivated && usedCount >= trialLimit) {
+            // انتهت الفترة التجريبية
+            btnPaste?.text = "🔒 تفعيل التطبيق"
+            btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFF9800.toInt()) // لون برتقالي
+            statusText?.text = "يرجى تفعيل التطبيق للاستمرار"
+        } else {
+            // التطبيق مفعل أو لا يزال في الفترة التجريبية
+            btnPaste?.text = "لصق ذكي"
+            btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF007ACC.toInt())
+            if (!isActivated) statusText?.text = "نسخة تجريبية (متبقي $trialLimit استخدام)"
+            else statusText?.text = "جاهز للاستخدام (مفعل)"
+        }
+
         btnPaste?.setOnClickListener {
+            val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            val activated = prefs.getBoolean("is_activated", false)
+            val used = prefs.getInt("used_count", 0)
+
+            if (!activated && used >= trialLimit) {
+                // فتح شاشة التفعيل
+                val intent = Intent(this, MainActivity::class.java)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                return@setOnClickListener
+            }
+
             if (isTyping) {
-                // إذا تم الضغط عليه وهو يكتب، قم بإلغاء المهمة
                 typingJob?.cancel()
                 return@setOnClickListener
             }
@@ -48,10 +85,13 @@ class SmartPasteIME : InputMethodService() {
             if (text.isNullOrEmpty()) {
                 statusText?.text = "الحافظة فارغة!"
             } else {
+                // زيادة عداد الاستخدام (إذا لم يكن مفعلاً)
+                if (!activated) {
+                    prefs.edit().putInt("used_count", used + 1).apply()
+                }
                 simulateHumanTyping(text)
             }
         }
-        return view
     }
 
     private fun getClipboardText(): String? {
@@ -68,7 +108,6 @@ class SmartPasteIME : InputMethodService() {
         btnPaste?.text = "⏹ إيقاف"
         btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFCC3333.toInt())
 
-        // حفظ المهمة في المتغير typingJob
         typingJob = serviceScope.launch {
             try {
                 val clusters = mutableListOf<String>()
@@ -114,16 +153,19 @@ class SmartPasteIME : InputMethodService() {
                 statusText?.text = "تم ✅"
                 
             } catch (e: CancellationException) {
-                // هذا الجزء يعمل عندما يتم إلغاء المهمة بزر الإيقاف
                 statusText?.text = "تم الإيقاف ⏹"
-                throw e // إعادة رمي الاستثناء لإيقاف المهمة رسمياً
+                throw e
             } finally {
-                // هذا الجزء يعمل دائماً (سواء اكتملت الكتابة أو تم إيقافها)
                 isTyping = false
-                btnPaste?.text = "لصق ذكي"
-                btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF007ACC.toInt())
+                updateUiState() // تحديث الزر بعد الانتهاء
             }
         }
+    }
+
+    override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        // تحديث الحالة في كل مرة يفتح فيها الكيبورد (للتأكد إذا قام المستخدم بالتفعيل من الشاشة الأخرى)
+        updateUiState()
     }
 
     override fun onDestroy() {
