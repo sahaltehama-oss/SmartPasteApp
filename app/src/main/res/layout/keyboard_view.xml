@@ -32,6 +32,19 @@
             android:backgroundTint="#333333"
             android:textColor="#FFFFFF" />
 
+        <!-- زر إعادة البدء (مخفي افتراضياً) -->
+        <Button
+            android:id="@+id/btn_restart"
+            android:layout_width="0dp"
+            android:layout_height="60dp"
+            android:layout_weight="1"
+            android:layout_marginStart="4dp"
+            android:text="🔄"
+            android:textSize="20sp"
+            android:backgroundTint="#555555"
+            android:textColor="#FFFFFF"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/btn_smart_paste"
             android:layout_width="0dp"
