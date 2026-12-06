@@ -16,7 +16,9 @@
         android:paddingBottom="4dp"
         android:text="جاهز — انسخ نصاً ثم اضغط لصق" />
 
+    <!-- لوحة الأزرار الرئيسية -->
     <LinearLayout
+        android:id="@+id/main_controls"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
@@ -32,7 +34,17 @@
             android:backgroundTint="#333333"
             android:textColor="#FFFFFF" />
 
-        <!-- زر إعادة البدء (مخفي افتراضياً) -->
+        <Button
+            android:id="@+id/btn_history"
+            android:layout_width="0dp"
+            android:layout_height="60dp"
+            android:layout_weight="1"
+            android:layout_marginStart="4dp"
+            android:text="📋"
+            android:textSize="20sp"
+            android:backgroundTint="#555555"
+            android:textColor="#FFFFFF" />
+
         <Button
             android:id="@+id/btn_restart"
             android:layout_width="0dp"
@@ -66,5 +78,64 @@
             android:textSize="20sp"
             android:backgroundTint="#333333"
             android:textColor="#FFFFFF" />
+    </LinearLayout>
+
+    <!-- لوحة سجل الحافظة (مخفية افتراضياً) -->
+    <LinearLayout
+        android:id="@+id/history_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="📋 سجل الحافظة — اضغط على أي نص للصقه"
+            android:textColor="#4CAF50"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:paddingBottom="4dp" />
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="180dp"
+            android:background="#2A2A2A">
+
+            <LinearLayout
+                android:id="@+id/history_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="4dp" />
+        </ScrollView>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingTop="6dp">
+
+            <Button
+                android:id="@+id/btn_clear_history"
+                android:layout_width="0dp"
+                android:layout_height="50dp"
+                android:layout_weight="1"
+                android:text="🗑️ مسح الكل"
+                android:textSize="14sp"
+                android:backgroundTint="#CC3333"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/btn_close_history"
+                android:layout_width="0dp"
+                android:layout_height="50dp"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:text="إغلاق ✖"
+                android:textSize="14sp"
+                android:backgroundTint="#555555"
+                android:textColor="#FFFFFF" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>
