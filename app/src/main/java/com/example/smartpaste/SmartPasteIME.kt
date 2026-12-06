@@ -63,38 +63,48 @@ class SmartPasteIME : InputMethodService() {
         btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFCC3333.toInt())
 
         serviceScope.launch {
-            val kcm = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
+            // 1. تقسيم النص إلى حروف (يدعم الإيموجي واللغات) مرة واحدة
+            val clusters = mutableListOf<String>()
             val iter = BreakIterator.getCharacterInstance()
             iter.setText(text)
             var start = iter.first()
             var end = iter.next()
-            var done = 0
-            var total = 0
-            var tempEnd = end
-            while (tempEnd != BreakIterator.DONE) { total++; tempEnd = iter.next() }
-
             while (end != BreakIterator.DONE) {
-                val cluster = text.substring(start, end)
+                clusters.add(text.substring(start, end))
+                start = end
+                end = iter.next()
+            }
+
+            val total = clusters.size
+            val kcm = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
+            var done = 0
+
+            // 2. بدء الكتابة حرفاً حرفاً من القائمة
+            for (cluster in clusters) {
                 val ic = currentInputConnection
                 if (ic == null || !isActive) break
-                
+
                 try {
                     if (cluster == "\n") {
                         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
                         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
                     } else {
                         val events = if (cluster.length <= 2) kcm.getEvents(cluster.toCharArray()) else null
-                        if (events != null) { for (e in events) ic.sendKeyEvent(e) }
-                        else { ic.commitText(cluster, 1) }
+                        if (events != null) {
+                            for (e in events) ic.sendKeyEvent(e)
+                        } else {
+                            ic.commitText(cluster, 1)
+                        }
                     }
-                } catch (e: Exception) { ic.commitText(cluster, 1) }
+                } catch (e: Exception) {
+                    ic.commitText(cluster, 1)
+                }
 
                 done++
                 statusText?.text = "جاري الكتابة... $done / $total"
-                delay(Random.nextLong(35, 91))
-                start = end
-                end = iter.next()
+                delay(Random.nextLong(35, 91)) // تأخير يحاكي سرعة الإنسان
             }
+
             isTyping = false
             btnPaste?.text = "لصق ذكي"
             btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF007ACC.toInt())
