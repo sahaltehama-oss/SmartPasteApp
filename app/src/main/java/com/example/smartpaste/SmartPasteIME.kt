@@ -53,7 +53,6 @@ class SmartPasteIME : InputMethodService() {
             imm.showInputMethodPicker()
         }
 
-        // زر الحذف (يحذف التحديد أو حرفاً واحداً)
         view.findViewById<Button>(R.id.btn_backspace).setOnClickListener {
             val ic = currentInputConnection ?: return@setOnClickListener
             val selectedText = ic.getSelectedText(0)
@@ -66,13 +65,8 @@ class SmartPasteIME : InputMethodService() {
             }
         }
 
-        // زر سجل الحافظة
         view.findViewById<Button>(R.id.btn_history).setOnClickListener {
-            if (historyPanel?.visibility == View.VISIBLE) {
-                hideHistoryPanel()
-            } else {
-                showHistoryPanel()
-            }
+            if (historyPanel?.visibility == View.VISIBLE) hideHistoryPanel() else showHistoryPanel()
         }
 
         view.findViewById<Button>(R.id.btn_close_history).setOnClickListener {
@@ -81,7 +75,7 @@ class SmartPasteIME : InputMethodService() {
 
         view.findViewById<Button>(R.id.btn_clear_history).setOnClickListener {
             clipboardHistory?.clear()
-            showHistoryPanel() // تحديث القائمة
+            showHistoryPanel()
         }
 
         btnRestart?.setOnClickListener {
@@ -247,6 +241,30 @@ class SmartPasteIME : InputMethodService() {
                     val cluster = clusters[currentIndex]
                     val ic = currentInputConnection
                     if (ic == null) break
+
+                    // --- محاكاة الخطأ البشري ---
+                    // نختار خطأ فقط إذا كان الحرف عادياً (ليس مسافة أو إيموجي)
+                    val isNormalChar = cluster.length == 1 && cluster[0].isLetterOrDigit()
+                    val shouldMakeTypo = isNormalChar && Random.nextInt(100) < 3 // نسبة الخطأ 3%
+
+                    if (shouldMakeTypo) {
+                        // 1. كتابة حرف خاطئ عشوائي
+                        val wrongChar = ('a'..'z').random()
+                        ic.commitText(wrongChar.toString(), 1)
+                        
+                        // 2. التوقف قليلاً (كأن الإنسان انتبه لخطئه)
+                        delay(Random.nextLong(150, 300))
+                        
+                        // 3. حذف الحرف الخاطئ
+                        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+                        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+                        
+                        // 4. التوقف قليلاً قبل كتابة الحرف الصحيح
+                        delay(Random.nextLong(100, 200))
+                    }
+                    // ----------------------------
+
+                    // كتابة الحرف الصحيح
                     try {
                         if (cluster == "\n") {
                             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
@@ -262,6 +280,7 @@ class SmartPasteIME : InputMethodService() {
                     } catch (e: Exception) {
                         ic.commitText(cluster, 1)
                     }
+
                     currentIndex++
                     statusText?.text = "جاري الكتابة... $currentIndex / $total"
                     delay(Random.nextLong(35, 91))
@@ -291,7 +310,6 @@ class SmartPasteIME : InputMethodService() {
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         
-        // فحص الحافظة وإضافة الجديد للسجل
         val currentClip = getClipboardText()
         if (!currentClip.isNullOrBlank() && currentClip != lastClipboardText) {
             lastClipboardText = currentClip
