@@ -1,10 +1,9 @@
 package com.example.smartpaste
 
+import android.app.AlertDialog
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
 import android.view.Gravity
 import android.view.KeyCharacterMap
@@ -14,6 +13,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import kotlinx.coroutines.*
 import java.text.BreakIterator
 import kotlin.random.Random
@@ -53,6 +53,11 @@ class SmartPasteIME : InputMethodService() {
             imm.showInputMethodPicker()
         }
 
+        // زر الإعدادات (التأخير)
+        view.findViewById<Button>(R.id.btn_settings).setOnClickListener {
+            showSettingsDialog()
+        }
+
         view.findViewById<Button>(R.id.btn_backspace).setOnClickListener {
             val ic = currentInputConnection ?: return@setOnClickListener
             val selectedText = ic.getSelectedText(0)
@@ -69,9 +74,7 @@ class SmartPasteIME : InputMethodService() {
             if (historyPanel?.visibility == View.VISIBLE) hideHistoryPanel() else showHistoryPanel()
         }
 
-        view.findViewById<Button>(R.id.btn_close_history).setOnClickListener {
-            hideHistoryPanel()
-        }
+        view.findViewById<Button>(R.id.btn_close_history).setOnClickListener { hideHistoryPanel() }
 
         view.findViewById<Button>(R.id.btn_clear_history).setOnClickListener {
             clipboardHistory?.clear()
@@ -124,8 +127,33 @@ class SmartPasteIME : InputMethodService() {
         return view
     }
 
+    // =========== الإعدادات ===========
+    private fun showSettingsDialog() {
+        val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        val currentDelay = prefs.getInt("start_delay", 0)
+        
+        val options = arrayOf("بدون تأخير (0 ثانية)", "تأخير 3 ثوانٍ", "تأخير 5 ثوانٍ")
+        val checkedItem = when(currentDelay) {
+            3 -> 1
+            5 -> 2
+            else -> 0
+        }
+        
+        val builder = AlertDialog.Builder(this)
+        builder.setTitle("⏱️ تأخير بدء الكتابة")
+        builder.setSingleChoiceItems(options, checkedItem) { dialog, which ->
+            val delayValue = when(which) {
+                1 -> 3
+                2 -> 5
+                else -> 0
+            }
+            prefs.edit().putInt("start_delay", delayValue).apply()
+            dialog.dismiss()
+        }
+        builder.show()
+    }
+
     // =========== سجل الحافظة ===========
-    
     private fun showHistoryPanel() {
         mainControls?.visibility = View.GONE
         historyPanel?.visibility = View.VISIBLE
@@ -178,7 +206,6 @@ class SmartPasteIME : InputMethodService() {
     }
 
     // =========== منطق الكتابة ===========
-
     private fun updateUiState() {
         if (isTyping) {
             btnPaste?.text = "⏹ إيقاف"
@@ -223,6 +250,18 @@ class SmartPasteIME : InputMethodService() {
 
         typingJob = serviceScope.launch {
             try {
+                // 1. العد التنازلي
+                val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                val delaySeconds = prefs.getInt("start_delay", 0)
+                
+                if (delaySeconds > 0 && startFromScratch) {
+                    for (i in delaySeconds downTo 1) {
+                        statusText?.text = "البدء خلال $i..."
+                        delay(1000)
+                    }
+                }
+
+                // 2. تقسيم النص
                 val clusters = mutableListOf<String>()
                 val iter = BreakIterator.getCharacterInstance()
                 iter.setText(text)
@@ -242,29 +281,19 @@ class SmartPasteIME : InputMethodService() {
                     val ic = currentInputConnection
                     if (ic == null) break
 
-                    // --- محاكاة الخطأ البشري ---
-                    // نختار خطأ فقط إذا كان الحرف عادياً (ليس مسافة أو إيموجي)
+                    // محاكاة الخطأ البشري
                     val isNormalChar = cluster.length == 1 && cluster[0].isLetterOrDigit()
-                    val shouldMakeTypo = isNormalChar && Random.nextInt(100) < 3 // نسبة الخطأ 3%
-
+                    val shouldMakeTypo = isNormalChar && Random.nextInt(100) < 3
                     if (shouldMakeTypo) {
-                        // 1. كتابة حرف خاطئ عشوائي
                         val wrongChar = ('a'..'z').random()
                         ic.commitText(wrongChar.toString(), 1)
-                        
-                        // 2. التوقف قليلاً (كأن الإنسان انتبه لخطئه)
                         delay(Random.nextLong(150, 300))
-                        
-                        // 3. حذف الحرف الخاطئ
                         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
                         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
-                        
-                        // 4. التوقف قليلاً قبل كتابة الحرف الصحيح
                         delay(Random.nextLong(100, 200))
                     }
-                    // ----------------------------
 
-                    // كتابة الحرف الصحيح
+                    // كتابة الحرف
                     try {
                         if (cluster == "\n") {
                             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
@@ -283,7 +312,21 @@ class SmartPasteIME : InputMethodService() {
 
                     currentIndex++
                     statusText?.text = "جاري الكتابة... $currentIndex / $total"
-                    delay(Random.nextLong(35, 91))
+                    
+                    // 3. السرعة الديناميكية (Dynamic Speed Curve)
+                    val progress = currentIndex.toFloat() / total
+                    var baseDelay = when {
+                        progress < 0.1f -> Random.nextLong(90, 140)  // بداية بطيئة (تفكير)
+                        progress > 0.9f -> Random.nextLong(80, 120)  // نهاية بطيئة (مراجعة)
+                        else -> Random.nextLong(30, 60)              // منتصف سريع
+                    }
+                    
+                    // إضافة وقفة للترقيم والمسافات
+                    if (cluster in listOf(" ", ".", ",", "،", "؛", "!", "?", "\n")) {
+                        baseDelay += Random.nextLong(60, 150)
+                    }
+                    
+                    delay(baseDelay)
                 }
                 
                 statusText?.text = "تم ✅"
@@ -305,17 +348,13 @@ class SmartPasteIME : InputMethodService() {
         }
     }
 
-    // =========== دورة الحياة ===========
-    
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        
         val currentClip = getClipboardText()
         if (!currentClip.isNullOrBlank() && currentClip != lastClipboardText) {
             lastClipboardText = currentClip
             clipboardHistory?.add(currentClip)
         }
-        
         if (historyPanel?.visibility == View.VISIBLE) hideHistoryPanel()
         if (!isTyping) updateUiState()
     }
