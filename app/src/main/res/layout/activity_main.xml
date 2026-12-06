@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="32dp"
+    android:gravity="center">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="تفعيل Smart Paste"
+        android:textSize="24sp"
+        android:textStyle="bold"
+        android:gravity="center"
+        android:paddingBottom="20dp"/>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="لقد انتهت فترتك التجريبية. يرجى إدخال مفتاح التفعيل:"
+        android:textSize="16sp"
+        android:gravity="center"
+        android:paddingBottom="20dp"/>
+
+    <EditText
+        android:id="@+id/et_activation_key"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="أدخل المفتاح هنا..."
+        android:gravity="center"
+        android:inputType="text"/>
+
+    <Button
+        android:id="@+id/btn_activate"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:text="تفعيل الآن"
+        android:backgroundTint="#007ACC"
+        android:textColor="#FFFFFF"/>
+
+</LinearLayout>
