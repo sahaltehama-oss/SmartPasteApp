@@ -21,8 +21,8 @@ class SmartPasteIME : InputMethodService() {
     private var statusText: TextView? = null
     private var btnPaste: Button? = null
 
-    // إعدادات التفعيل
-    private val trialLimit = 1 // عدد المحاولات التجريبية المسموحة
+    // إعدادات التفعيل: 3 محاولات مجانية
+    private val trialLimit = 3 
 
     override fun onCreateInputView(): View {
         val view = layoutInflater.inflate(R.layout.keyboard_view, null)
@@ -59,14 +59,18 @@ class SmartPasteIME : InputMethodService() {
             // التطبيق مفعل أو لا يزال في الفترة التجريبية
             btnPaste?.text = "لصق ذكي"
             btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF007ACC.toInt())
-            if (!isActivated) statusText?.text = "نسخة تجريبية (متبقي $trialLimit استخدام)"
-            else statusText?.text = "جاهز للاستخدام (مفعل)"
+            if (!isActivated) {
+                val remaining = trialLimit - usedCount
+                statusText?.text = "نسخة تجريبية (متبقي $remaining استخدام)"
+            } else {
+                statusText?.text = "جاهز للاستخدام (مفعل)"
+            }
         }
 
         btnPaste?.setOnClickListener {
-            val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-            val activated = prefs.getBoolean("is_activated", false)
-            val used = prefs.getInt("used_count", 0)
+            val currentPrefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            val activated = currentPrefs.getBoolean("is_activated", false)
+            val used = currentPrefs.getInt("used_count", 0)
 
             if (!activated && used >= trialLimit) {
                 // فتح شاشة التفعيل
@@ -87,7 +91,7 @@ class SmartPasteIME : InputMethodService() {
             } else {
                 // زيادة عداد الاستخدام (إذا لم يكن مفعلاً)
                 if (!activated) {
-                    prefs.edit().putInt("used_count", used + 1).apply()
+                    currentPrefs.edit().putInt("used_count", used + 1).apply()
                 }
                 simulateHumanTyping(text)
             }
@@ -164,7 +168,7 @@ class SmartPasteIME : InputMethodService() {
 
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        // تحديث الحالة في كل مرة يفتح فيها الكيبورد (للتأكد إذا قام المستخدم بالتفعيل من الشاشة الأخرى)
+        // تحديث الحالة في كل مرة يفتح فيها الكيبورد
         updateUiState()
     }
 
