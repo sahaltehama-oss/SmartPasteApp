@@ -75,29 +75,35 @@ class SmartPasteIME : InputMethodService() {
     }
 
     private fun setupSpeedDelayButtons() {
-        val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        
-        fun updateSettingsUI() {
-            val speed = prefs.getInt("typing_speed", 1)
-            btnSpdSlow?.setBackgroundColor(if(speed==0) 0xFF007ACC.toInt() else 0xFF444444.toInt())
-            btnSpdNorm?.setBackgroundColor(if(speed==1) 0xFF007ACC.toInt() else 0xFF444444.toInt())
-            btnSpdFast?.setBackgroundColor(if(speed==2) 0xFF007ACC.toInt() else 0xFF444444.toInt())
+    val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+    
+    fun updateSettingsUI() {
+        val speed = prefs.getInt("typing_speed", 1)
+        val activeColor = android.content.res.ColorStateList.valueOf(0xFF007ACC.toInt()) // لون أزرق
+        val inactiveColor = android.content.res.ColorStateList.valueOf(0xFF444444.toInt()) // لون رمادي
 
-            val delay = prefs.getInt("start_delay", 0)
-            btnDel0?.setBackgroundColor(if(delay==0) 0xFF007ACC.toInt() else 0xFF444444.toInt())
-            btnDel3?.setBackgroundColor(if(delay==3) 0xFF007ACC.toInt() else 0xFF444444.toInt())
-            btnDel5?.setBackgroundColor(if(delay==5) 0xFF007ACC.toInt() else 0xFF444444.toInt())
-        }
+        // تحديث ألوان أزرار السرعة
+        btnSpdSlow?.backgroundTintList = if(speed==0) activeColor else inactiveColor
+        btnSpdNorm?.backgroundTintList = if(speed==1) activeColor else inactiveColor
+        btnSpdFast?.backgroundTintList = if(speed==2) activeColor else inactiveColor
 
-        updateSettingsUI()
+        // تحديث ألوان أزرار التأخير
+        val delay = prefs.getInt("start_delay", 0)
+        btnDel0?.backgroundTintList = if(delay==0) activeColor else inactiveColor
+        btnDel3?.backgroundTintList = if(delay==3) activeColor else inactiveColor
+        btnDel5?.backgroundTintList = if(delay==5) activeColor else inactiveColor
+    }
 
-        btnSpdSlow?.setOnClickListener { prefs.edit().putInt("typing_speed", 0).apply(); updateSettingsUI() }
-        btnSpdNorm?.setOnClickListener { prefs.edit().putInt("typing_speed", 1).apply(); updateSettingsUI() }
-        btnSpdFast?.setOnClickListener { prefs.edit().putInt("typing_speed", 2).apply(); updateSettingsUI() }
-        
-        btnDel0?.setOnClickListener { prefs.edit().putInt("start_delay", 0).apply(); updateSettingsUI() }
-        btnDel3?.setOnClickListener { prefs.edit().putInt("start_delay", 3).apply(); updateSettingsUI() }
-        btnDel5?.setOnClickListener { prefs.edit().putInt("start_delay", 5).apply(); updateSettingsUI() }
+    updateSettingsUI()
+
+    // مستمعو الأزرار (تغيير القيمة ثم تحديث الألوان)
+    btnSpdSlow?.setOnClickListener { prefs.edit().putInt("typing_speed", 0).apply(); updateSettingsUI() }
+    btnSpdNorm?.setOnClickListener { prefs.edit().putInt("typing_speed", 1).apply(); updateSettingsUI() }
+    btnSpdFast?.setOnClickListener { prefs.edit().putInt("typing_speed", 2).apply(); updateSettingsUI() }
+    
+    btnDel0?.setOnClickListener { prefs.edit().putInt("start_delay", 0).apply(); updateSettingsUI() }
+    btnDel3?.setOnClickListener { prefs.edit().putInt("start_delay", 3).apply(); updateSettingsUI() }
+    btnDel5?.setOnClickListener { prefs.edit().putInt("start_delay", 5).apply(); updateSettingsUI() }
     }
 
     private fun setupMainButtons(view: View) {
