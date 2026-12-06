@@ -18,29 +18,90 @@ class SmartPasteIME : InputMethodService() {
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private var typingJob: Job? = null
     private var isTyping = false
+    
+    // متغيرات الاستئناف
+    private var isPaused = false
+    private var lastTypedText = ""
+    private var currentIndex = 0
+
     private var statusText: TextView? = null
     private var btnPaste: Button? = null
-
-    // إعدادات التفعيل: 3 محاولات مجانية
-    private val trialLimit = 3 
+    private var btnRestart: Button? = null
+    private val trialLimit = 3
 
     override fun onCreateInputView(): View {
         val view = layoutInflater.inflate(R.layout.keyboard_view, null)
         statusText = view.findViewById(R.id.status_text)
         btnPaste = view.findViewById(R.id.btn_smart_paste)
+        btnRestart = view.findViewById(R.id.btn_restart)
         
         view.findViewById<Button>(R.id.btn_switch).setOnClickListener {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             imm.showInputMethodPicker()
         }
 
+        // زر الحذف المحدث (يحذف التحديد أو حرفاً واحداً)
         view.findViewById<Button>(R.id.btn_backspace).setOnClickListener {
             val ic = currentInputConnection ?: return@setOnClickListener
-            val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
-            val count = if (before.length >= 2 && Character.isHighSurrogate(before[before.length - 2])) 2 else 1
-            ic.deleteSurroundingText(count, 0)
+            val selectedText = ic.getSelectedText(0)
+            
+            if (!selectedText.isNullOrEmpty()) {
+                // إذا كان هناك نص محدد، احذفه بالكامل
+                ic.commitText("", 1)
+            } else {
+                // إذا لم يكن هناك تحديد، احذف حرفاً واحداً (مع مراعاة الإيموجي)
+                val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+                val count = if (before.length >= 2 && Character.isHighSurrogate(before[before.length - 2])) 2 else 1
+                ic.deleteSurroundingText(count, 0)
+            }
         }
 
+        // زر إعادة البدء من الصفر
+        btnRestart?.setOnClickListener {
+            if (lastTypedText.isNotEmpty()) {
+                currentIndex = 0
+                isPaused = false
+                simulateHumanTyping(lastTypedText, startFromScratch = true)
+            }
+        }
+
+        // زر اللصق الرئيسي
+        btnPaste?.setOnClickListener {
+            val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            val activated = prefs.getBoolean("is_activated", false)
+            val used = prefs.getInt("used_count", 0)
+
+            if (!activated && used >= trialLimit) {
+                val intent = Intent(this, MainActivity::class.java)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                return@setOnClickListener
+            }
+
+            if (isTyping) {
+                typingJob?.cancel() // إيقاف مؤقت
+                return@setOnClickListener
+            }
+            
+            if (isPaused && lastTypedText.isNotEmpty()) {
+                // استئناف من حيث توقف
+                simulateHumanTyping(lastTypedText, startFromScratch = false)
+                return@setOnClickListener
+            }
+
+            // بدء عملية جديدة
+            val text = getClipboardText()
+            if (text.isNullOrEmpty()) {
+                statusText?.text = "الحافظة فارغة!"
+            } else {
+                lastTypedText = text
+                if (!activated) {
+                    prefs.edit().putInt("used_count", used + 1).apply()
+                }
+                simulateHumanTyping(text, startFromScratch = true)
+            }
+        }
+        
         updateUiState()
         return view
     }
@@ -50,51 +111,23 @@ class SmartPasteIME : InputMethodService() {
         val isActivated = prefs.getBoolean("is_activated", false)
         val usedCount = prefs.getInt("used_count", 0)
 
-        if (!isActivated && usedCount >= trialLimit) {
-            // انتهت الفترة التجريبية
-            btnPaste?.text = "🔒 تفعيل التطبيق"
-            btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFF9800.toInt()) // لون برتقالي
-            statusText?.text = "يرجى تفعيل التطبيق للاستمرار"
+        if (isTyping) {
+            btnPaste?.text = "⏹ إيقاف"
+            btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFCC3333.toInt())
+            btnRestart?.visibility = View.GONE
+        } else if (isPaused) {
+            btnPaste?.text = "▶️ استئناف"
+            btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF4CAF50.toInt()) // أخضر
+            btnRestart?.visibility = View.VISIBLE // إظهار زر البدء من جديد
         } else {
-            // التطبيق مفعل أو لا يزال في الفترة التجريبية
-            btnPaste?.text = "لصق ذكي"
-            btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF007ACC.toInt())
-            if (!isActivated) {
-                val remaining = trialLimit - usedCount
-                statusText?.text = "نسخة تجريبية (متبقي $remaining استخدام)"
+            if (!isActivated && usedCount >= trialLimit) {
+                btnPaste?.text = "🔒 تفعيل التطبيق"
+                btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFFF9800.toInt())
             } else {
-                statusText?.text = "جاهز للاستخدام (مفعل)"
+                btnPaste?.text = "لصق ذكي"
+                btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF007ACC.toInt())
             }
-        }
-
-        btnPaste?.setOnClickListener {
-            val currentPrefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-            val activated = currentPrefs.getBoolean("is_activated", false)
-            val used = currentPrefs.getInt("used_count", 0)
-
-            if (!activated && used >= trialLimit) {
-                // فتح شاشة التفعيل
-                val intent = Intent(this, MainActivity::class.java)
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(intent)
-                return@setOnClickListener
-            }
-
-            if (isTyping) {
-                typingJob?.cancel()
-                return@setOnClickListener
-            }
-            
-            val text = getClipboardText()
-            if (text.isNullOrEmpty()) {
-                statusText?.text = "الحافظة فارغة!"
-            } else {
-                // زيادة عداد الاستخدام (إذا لم يكن مفعلاً)
-                if (!activated) {
-                    currentPrefs.edit().putInt("used_count", used + 1).apply()
-                }
-                simulateHumanTyping(text)
-            }
+            btnRestart?.visibility = View.GONE
         }
     }
 
@@ -107,10 +140,12 @@ class SmartPasteIME : InputMethodService() {
         else item.coerceToText(this)?.toString()
     }
 
-    private fun simulateHumanTyping(text: String) {
+    private fun simulateHumanTyping(text: String, startFromScratch: Boolean) {
         isTyping = true
-        btnPaste?.text = "⏹ إيقاف"
-        btnPaste?.backgroundTintList = android.content.res.ColorStateList.valueOf(0xFFCC3333.toInt())
+        isPaused = false
+        if (startFromScratch) currentIndex = 0
+        
+        updateUiState()
 
         typingJob = serviceScope.launch {
             try {
@@ -127,9 +162,10 @@ class SmartPasteIME : InputMethodService() {
 
                 val total = clusters.size
                 val kcm = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
-                var done = 0
 
-                for (cluster in clusters) {
+                // البدء من مكان التوقف (currentIndex)
+                while (currentIndex < total) {
+                    val cluster = clusters[currentIndex]
                     val ic = currentInputConnection
                     if (ic == null) break
 
@@ -149,27 +185,33 @@ class SmartPasteIME : InputMethodService() {
                         ic.commitText(cluster, 1)
                     }
 
-                    done++
-                    statusText?.text = "جاري الكتابة... $done / $total"
+                    currentIndex++
+                    statusText?.text = "جاري الكتابة... $currentIndex / $total"
                     delay(Random.nextLong(35, 91))
                 }
                 
                 statusText?.text = "تم ✅"
+                currentIndex = 0 // تصفير العداد بعد الانتهاء
+                lastTypedText = ""
                 
             } catch (e: CancellationException) {
-                statusText?.text = "تم الإيقاف ⏹"
+                if (currentIndex < lastTypedText.length) {
+                    isPaused = true // حفظ حالة التوقف
+                    statusText?.text = "تم الإيقاف مؤقتاً ⏸️"
+                } else {
+                    statusText?.text = "تم الإيقاف ⏹"
+                }
                 throw e
             } finally {
                 isTyping = false
-                updateUiState() // تحديث الزر بعد الانتهاء
+                updateUiState()
             }
         }
     }
 
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        // تحديث الحالة في كل مرة يفتح فيها الكيبورد
-        updateUiState()
+        if (!isTyping) updateUiState()
     }
 
     override fun onDestroy() {
