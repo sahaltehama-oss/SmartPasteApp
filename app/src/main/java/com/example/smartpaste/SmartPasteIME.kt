@@ -1,6 +1,5 @@
 package com.example.smartpaste
 
-import android.app.AlertDialog
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -53,9 +52,34 @@ class SmartPasteIME : InputMethodService() {
             imm.showInputMethodPicker()
         }
 
-        // زر الإعدادات (التأخير)
+        // زر التأخير (⏱️)
         view.findViewById<Button>(R.id.btn_settings).setOnClickListener {
-            showSettingsDialog()
+            val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            val currentDelay = prefs.getInt("start_delay", 0)
+            val newDelay = when(currentDelay) { 0 -> 3; 3 -> 5; else -> 0 }
+            prefs.edit().putInt("start_delay", newDelay).apply()
+            val message = when(newDelay) {
+                0 -> "⏱️ بدون تأخير"
+                3 -> "⏱️ تأخير 3 ثوانٍ"
+                5 -> "⏱️ تأخير 5 ثوانٍ"
+                else -> ""
+            }
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        }
+
+        // زر السرعة (⚡)
+        view.findViewById<Button>(R.id.btn_speed).setOnClickListener {
+            val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            val currentSpeed = prefs.getInt("typing_speed", 1) // 0: Slow, 1: Normal, 2: Fast
+            val newSpeed = (currentSpeed + 1) % 3
+            prefs.edit().putInt("typing_speed", newSpeed).apply()
+            val message = when(newSpeed) {
+                0 -> "🐢 سرعة بطيئة"
+                1 -> "🚶 سرعة عادية"
+                2 -> "🚀 سرعة سريعة"
+                else -> ""
+            }
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         }
 
         view.findViewById<Button>(R.id.btn_backspace).setOnClickListener {
@@ -125,32 +149,6 @@ class SmartPasteIME : InputMethodService() {
         
         updateUiState()
         return view
-    }
-
-    // =========== الإعدادات ===========
-    private fun showSettingsDialog() {
-        val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        val currentDelay = prefs.getInt("start_delay", 0)
-        
-        val options = arrayOf("بدون تأخير (0 ثانية)", "تأخير 3 ثوانٍ", "تأخير 5 ثوانٍ")
-        val checkedItem = when(currentDelay) {
-            3 -> 1
-            5 -> 2
-            else -> 0
-        }
-        
-        val builder = AlertDialog.Builder(this)
-        builder.setTitle("⏱️ تأخير بدء الكتابة")
-        builder.setSingleChoiceItems(options, checkedItem) { dialog, which ->
-            val delayValue = when(which) {
-                1 -> 3
-                2 -> 5
-                else -> 0
-            }
-            prefs.edit().putInt("start_delay", delayValue).apply()
-            dialog.dismiss()
-        }
-        builder.show()
     }
 
     // =========== سجل الحافظة ===========
@@ -250,10 +248,10 @@ class SmartPasteIME : InputMethodService() {
 
         typingJob = serviceScope.launch {
             try {
-                // 1. العد التنازلي
                 val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-                val delaySeconds = prefs.getInt("start_delay", 0)
                 
+                // 1. العد التنازلي
+                val delaySeconds = prefs.getInt("start_delay", 0)
                 if (delaySeconds > 0 && startFromScratch) {
                     for (i in delaySeconds downTo 1) {
                         statusText?.text = "البدء خلال $i..."
@@ -261,7 +259,10 @@ class SmartPasteIME : InputMethodService() {
                     }
                 }
 
-                // 2. تقسيم النص
+                // 2. قراءة إعدادات السرعة
+                val speedPref = prefs.getInt("typing_speed", 1) // 0: Slow, 1: Normal, 2: Fast
+
+                // 3. تقسيم النص
                 val clusters = mutableListOf<String>()
                 val iter = BreakIterator.getCharacterInstance()
                 iter.setText(text)
@@ -284,7 +285,8 @@ class SmartPasteIME : InputMethodService() {
                     // محاكاة الخطأ البشري
                     val isNormalChar = cluster.length == 1 && cluster[0].isLetterOrDigit()
                     val shouldMakeTypo = isNormalChar && Random.nextInt(100) < 3
-                    if (shouldMakeTypo) {
+                    
+                    if (shouldMakeTypo && speedPref != 2) { // لا نخطئ في الوضع السريع
                         val wrongChar = ('a'..'z').random()
                         ic.commitText(wrongChar.toString(), 1)
                         delay(Random.nextLong(150, 300))
@@ -313,17 +315,24 @@ class SmartPasteIME : InputMethodService() {
                     currentIndex++
                     statusText?.text = "جاري الكتابة... $currentIndex / $total"
                     
-                    // 3. السرعة الديناميكية (Dynamic Speed Curve)
+                    // 4. حساب السرعة بناءً على الإعداد
                     val progress = currentIndex.toFloat() / total
-                    var baseDelay = when {
-                        progress < 0.1f -> Random.nextLong(90, 140)  // بداية بطيئة (تفكير)
-                        progress > 0.9f -> Random.nextLong(80, 120)  // نهاية بطيئة (مراجعة)
-                        else -> Random.nextLong(30, 60)              // منتصف سريع
+                    var baseDelay = when (speedPref) {
+                        0 -> Random.nextLong(120, 200) // 🐢 بطيء
+                        2 -> Random.nextLong(10, 30)   // 🚀 سريع
+                        else -> {                      // 🚶 عادي (ديناميكي)
+                            when {
+                                progress < 0.1f -> Random.nextLong(90, 140)
+                                progress > 0.9f -> Random.nextLong(80, 120)
+                                else -> Random.nextLong(30, 60)
+                            }
+                        }
                     }
                     
-                    // إضافة وقفة للترقيم والمسافات
+                    // إضافة وقفة للترقيم (تتأثر بالسرعة)
                     if (cluster in listOf(" ", ".", ",", "،", "؛", "!", "?", "\n")) {
-                        baseDelay += Random.nextLong(60, 150)
+                        val extraPause = if (speedPref == 2) Random.nextLong(10, 30) else Random.nextLong(60, 150)
+                        baseDelay += extraPause
                     }
                     
                     delay(baseDelay)
