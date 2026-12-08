@@ -82,8 +82,8 @@ class SmartPasteIME : InputMethodService() {
         
         fun updateSettingsUI() {
             val speed = prefs.getInt("typing_speed", 1)
-            val activeColor = android.content.res.ColorStateList.valueOf(0xFF007ACC.toInt()) // لون أزرق
-            val inactiveColor = android.content.res.ColorStateList.valueOf(0xFF444444.toInt()) // لون رمادي
+            val activeColor = android.content.res.ColorStateList.valueOf(0xFF007ACC.toInt())
+            val inactiveColor = android.content.res.ColorStateList.valueOf(0xFF444444.toInt())
 
             btnSpdSlow?.backgroundTintList = if(speed==0) activeColor else inactiveColor
             btnSpdNorm?.backgroundTintList = if(speed==1) activeColor else inactiveColor
@@ -134,7 +134,6 @@ class SmartPasteIME : InputMethodService() {
             showHistoryPanel()
         }
 
-        // --- تعديل زر الحذف (ضغطة عادية = حرف، ضغط مطول = حذف سريع مستمر) ---
         val btnBackspace = view.findViewById<Button>(R.id.btn_backspace)
         btnBackspace.setOnTouchListener { _, event ->
             when (event.action) {
@@ -142,17 +141,16 @@ class SmartPasteIME : InputMethodService() {
                     pressStartTime = System.currentTimeMillis()
                     deleteJob?.cancel()
                     deleteJob = serviceScope.launch {
-                        delay(350) // انتظار 350 مللي ثانية لبدء الحذف السريع
+                        delay(350)
                         while (isActive) {
                             performDelete()
-                            delay(40) // سرعة الحذف المستمر (40 مللي ثانية بين كل حرف)
+                            delay(40)
                         }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     deleteJob?.cancel()
-                    // إذا كانت الضغطة قصيرة (أقل من 350 مللي ثانية)، احذف حرفاً واحداً فقط
                     if (System.currentTimeMillis() - pressStartTime < 350) {
                         performDelete()
                     }
@@ -205,7 +203,6 @@ class SmartPasteIME : InputMethodService() {
         }
     }
 
-    // دالة الحذف الذكية (تحذف التحديد أو حرفاً واحداً مع دعم الإيموجي)
     private fun performDelete() {
         val ic = currentInputConnection ?: return
         val selectedText = ic.getSelectedText(0)
@@ -337,6 +334,19 @@ class SmartPasteIME : InputMethodService() {
         else item.coerceToText(this)?.toString()
     }
 
+    // --- دالة جديدة لتوليد حرف خاطئ بنفس لغة النص ---
+    private fun getRandomTypoChar(originalChar: Char): Char {
+        // التحقق مما إذا كان الحرف عربياً (بناءً على نطاق اليونيكود العربي)
+        val isArabic = originalChar in '\u0600'..'\u06FF'
+        return if (isArabic) {
+            // حروف عربية شائعة للخطأ
+            "أبتثجحخدذرزسشصضطظعغفقكلمنهوي".random()
+        } else {
+            // حروف إنجليزية
+            ('a'..'z').random()
+        }
+    }
+
     private fun simulateHumanTyping(text: String, startFromScratch: Boolean) {
         isTyping = true
         isPaused = false
@@ -370,8 +380,11 @@ class SmartPasteIME : InputMethodService() {
 
                     val isNormalChar = cluster.length == 1 && cluster[0].isLetterOrDigit()
                     val shouldMakeTypo = isNormalChar && Random.nextInt(100) < 3
+                    
                     if (shouldMakeTypo && speedPref != 2) {
-                        ic.commitText(('a'..'z').random().toString(), 1)
+                        // استخدام الدالة الجديدة لاختيار حرف خاطئ من نفس اللغة
+                        val wrongChar = getRandomTypoChar(cluster[0])
+                        ic.commitText(wrongChar.toString(), 1)
                         delay(Random.nextLong(150, 300))
                         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
                         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
