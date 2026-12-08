@@ -8,6 +8,7 @@ import android.inputmethodservice.InputMethodService
 import android.view.Gravity
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
@@ -20,6 +21,8 @@ import kotlin.random.Random
 class SmartPasteIME : InputMethodService() {
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private var typingJob: Job? = null
+    private var deleteJob: Job? = null
+    private var pressStartTime = 0L
     private var isTyping = false
     private var isPaused = false
     private var lastTypedText = ""
@@ -75,35 +78,32 @@ class SmartPasteIME : InputMethodService() {
     }
 
     private fun setupSpeedDelayButtons() {
-    val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-    
-    fun updateSettingsUI() {
-        val speed = prefs.getInt("typing_speed", 1)
-        val activeColor = android.content.res.ColorStateList.valueOf(0xFF007ACC.toInt()) // لون أزرق
-        val inactiveColor = android.content.res.ColorStateList.valueOf(0xFF444444.toInt()) // لون رمادي
+        val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        
+        fun updateSettingsUI() {
+            val speed = prefs.getInt("typing_speed", 1)
+            val activeColor = android.content.res.ColorStateList.valueOf(0xFF007ACC.toInt()) // لون أزرق
+            val inactiveColor = android.content.res.ColorStateList.valueOf(0xFF444444.toInt()) // لون رمادي
 
-        // تحديث ألوان أزرار السرعة
-        btnSpdSlow?.backgroundTintList = if(speed==0) activeColor else inactiveColor
-        btnSpdNorm?.backgroundTintList = if(speed==1) activeColor else inactiveColor
-        btnSpdFast?.backgroundTintList = if(speed==2) activeColor else inactiveColor
+            btnSpdSlow?.backgroundTintList = if(speed==0) activeColor else inactiveColor
+            btnSpdNorm?.backgroundTintList = if(speed==1) activeColor else inactiveColor
+            btnSpdFast?.backgroundTintList = if(speed==2) activeColor else inactiveColor
 
-        // تحديث ألوان أزرار التأخير
-        val delay = prefs.getInt("start_delay", 0)
-        btnDel0?.backgroundTintList = if(delay==0) activeColor else inactiveColor
-        btnDel3?.backgroundTintList = if(delay==3) activeColor else inactiveColor
-        btnDel5?.backgroundTintList = if(delay==5) activeColor else inactiveColor
-    }
+            val delay = prefs.getInt("start_delay", 0)
+            btnDel0?.backgroundTintList = if(delay==0) activeColor else inactiveColor
+            btnDel3?.backgroundTintList = if(delay==3) activeColor else inactiveColor
+            btnDel5?.backgroundTintList = if(delay==5) activeColor else inactiveColor
+        }
 
-    updateSettingsUI()
+        updateSettingsUI()
 
-    // مستمعو الأزرار (تغيير القيمة ثم تحديث الألوان)
-    btnSpdSlow?.setOnClickListener { prefs.edit().putInt("typing_speed", 0).apply(); updateSettingsUI() }
-    btnSpdNorm?.setOnClickListener { prefs.edit().putInt("typing_speed", 1).apply(); updateSettingsUI() }
-    btnSpdFast?.setOnClickListener { prefs.edit().putInt("typing_speed", 2).apply(); updateSettingsUI() }
-    
-    btnDel0?.setOnClickListener { prefs.edit().putInt("start_delay", 0).apply(); updateSettingsUI() }
-    btnDel3?.setOnClickListener { prefs.edit().putInt("start_delay", 3).apply(); updateSettingsUI() }
-    btnDel5?.setOnClickListener { prefs.edit().putInt("start_delay", 5).apply(); updateSettingsUI() }
+        btnSpdSlow?.setOnClickListener { prefs.edit().putInt("typing_speed", 0).apply(); updateSettingsUI() }
+        btnSpdNorm?.setOnClickListener { prefs.edit().putInt("typing_speed", 1).apply(); updateSettingsUI() }
+        btnSpdFast?.setOnClickListener { prefs.edit().putInt("typing_speed", 2).apply(); updateSettingsUI() }
+        
+        btnDel0?.setOnClickListener { prefs.edit().putInt("start_delay", 0).apply(); updateSettingsUI() }
+        btnDel3?.setOnClickListener { prefs.edit().putInt("start_delay", 3).apply(); updateSettingsUI() }
+        btnDel5?.setOnClickListener { prefs.edit().putInt("start_delay", 5).apply(); updateSettingsUI() }
     }
 
     private fun setupMainButtons(view: View) {
@@ -134,15 +134,31 @@ class SmartPasteIME : InputMethodService() {
             showHistoryPanel()
         }
 
-        view.findViewById<Button>(R.id.btn_backspace).setOnClickListener {
-            val ic = currentInputConnection ?: return@setOnClickListener
-            val selectedText = ic.getSelectedText(0)
-            if (!selectedText.isNullOrEmpty()) {
-                ic.commitText("", 1)
-            } else {
-                val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
-                val count = if (before.length >= 2 && Character.isHighSurrogate(before[before.length - 2])) 2 else 1
-                ic.deleteSurroundingText(count, 0)
+        // --- تعديل زر الحذف (ضغطة عادية = حرف، ضغط مطول = حذف سريع مستمر) ---
+        val btnBackspace = view.findViewById<Button>(R.id.btn_backspace)
+        btnBackspace.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    pressStartTime = System.currentTimeMillis()
+                    deleteJob?.cancel()
+                    deleteJob = serviceScope.launch {
+                        delay(350) // انتظار 350 مللي ثانية لبدء الحذف السريع
+                        while (isActive) {
+                            performDelete()
+                            delay(40) // سرعة الحذف المستمر (40 مللي ثانية بين كل حرف)
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    deleteJob?.cancel()
+                    // إذا كانت الضغطة قصيرة (أقل من 350 مللي ثانية)، احذف حرفاً واحداً فقط
+                    if (System.currentTimeMillis() - pressStartTime < 350) {
+                        performDelete()
+                    }
+                    true
+                }
+                else -> false
             }
         }
 
@@ -186,6 +202,19 @@ class SmartPasteIME : InputMethodService() {
                 }
                 simulateHumanTyping(text, startFromScratch = true)
             }
+        }
+    }
+
+    // دالة الحذف الذكية (تحذف التحديد أو حرفاً واحداً مع دعم الإيموجي)
+    private fun performDelete() {
+        val ic = currentInputConnection ?: return
+        val selectedText = ic.getSelectedText(0)
+        if (!selectedText.isNullOrEmpty()) {
+            ic.commitText("", 1)
+        } else {
+            val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+            val count = if (before.length >= 2 && Character.isHighSurrogate(before[before.length - 2])) 2 else 1
+            ic.deleteSurroundingText(count, 0)
         }
     }
 
@@ -240,7 +269,7 @@ class SmartPasteIME : InputMethodService() {
             val tv = TextView(this).apply {
                 text = "🔤 ${item.first}"
                 setTextColor(0xFF4CAF50.toInt()); textSize = 14f
-                typeface = Typeface.DEFAULT_BOLD // <--- تم إصلاح الخطأ هنا
+                typeface = Typeface.DEFAULT_BOLD
                 setPadding(16, 12, 16, 12)
                 setBackgroundColor(if (index % 2 == 0) 0xFF2A2A2A.toInt() else 0xFF222222.toInt())
                 setOnClickListener {
